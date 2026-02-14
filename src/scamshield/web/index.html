@@ -1,0 +1,106 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>ScamShield AI</title>
+  <style>
+    body { font-family: system-ui, Arial; max-width: 980px; margin: 28px auto; padding: 0 16px; }
+    textarea { width: 100%; min-height: 120px; padding: 12px; border-radius: 12px; border: 1px solid #ccc; }
+    button { padding: 10px 14px; border-radius: 10px; border: 1px solid #ccc; cursor: pointer; margin-right: 8px; }
+    .card { border: 1px solid #ddd; border-radius: 14px; padding: 14px; margin: 12px 0; }
+    .pill { display:inline-block; padding: 2px 10px; border: 1px solid #ccc; border-radius: 999px; font-size: 12px; margin-left: 8px; }
+    pre { white-space: pre-wrap; }
+    .row { display:flex; gap:10px; flex-wrap:wrap; }
+    .mini { flex: 1 1 360px; border:1px solid #eee; border-radius:12px; padding:10px; }
+  </style>
+</head>
+<body>
+  <h1>ScamShield AI 🛡️ (8/10 edition)</h1>
+  <p>Now includes embeddings + Qdrant retrieval (similar examples), feedback learning, and evaluation metrics.</p>
+
+  <div class="card">
+    <textarea id="txt">Can you do Venmo? I prefer shipping but I can meet if needed</textarea>
+    <div style="margin-top:10px;">
+      <button onclick="analyze('listing')">Analyze Listing</button>
+      <button onclick="analyze('chat')">Analyze Chat</button>
+      <button onclick="bootstrap()">Bootstrap RAG</button>
+      <button onclick="train()">Train Model</button>
+      <button onclick="evalm()">Eval</button>
+    </div>
+  </div>
+
+  <div id="out"></div>
+
+<script>
+let lastMode = "listing";
+let lastText = "";
+
+function esc(s){ return (s||"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;"); }
+
+async function analyze(mode) {
+  lastMode = mode;
+  lastText = document.getElementById("txt").value;
+
+  const res = await fetch("/analyze/" + mode, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({text:lastText})});
+  const data = await res.json();
+
+  const sims = (data.similar_examples || []).map(h => {
+    const lbl = (h.label===1) ? "scam" : (h.label===0 ? "not-scam" : "unknown");
+    return `<div class="mini">
+      <div><b>similarity:</b> ${h.score.toFixed(3)} <span class="pill">${lbl}</span> <span class="pill">${esc(h.source)}</span></div>
+      <div style="margin-top:6px;"><pre>${esc(h.text)}</pre></div>
+    </div>`;
+  }).join("");
+
+  document.getElementById("out").innerHTML = `
+    <div class="card">
+      <b>Risk:</b> ${data.risk_label}
+      <span class="pill">score ${Number(data.risk_score).toFixed(2)}</span>
+      <span class="pill">mode ${data.mode}</span>
+
+      <div style="margin-top:10px;"><b>Why:</b><pre>${esc(data.explanation)}</pre></div>
+      <div><b>Red Flags:</b><pre>${(data.red_flags||[]).map(esc).join("\\n")}</pre></div>
+      <div><b>Safe Reply:</b><pre>${esc(data.safe_reply)}</pre></div>
+      <div><b>Next Steps:</b><pre>${(data.next_steps||[]).map(esc).join("\\n")}</pre></div>
+
+      <div style="margin-top:10px;" class="row">
+        <button onclick="feedback(1)">✅ This was a scam</button>
+        <button onclick="feedback(0)">❎ This was not a scam</button>
+      </div>
+
+      <div style="margin-top:14px;">
+        <b>Similar examples (RAG from Qdrant):</b>
+        <div class="row" style="margin-top:8px;">${sims || "<i>No similar examples yet. Click Bootstrap RAG.</i>"}</div>
+        ${data.rag_note ? `<div style="margin-top:8px;"><i>${esc(data.rag_note)}</i></div>` : ""}
+      </div>
+    </div>
+  `;
+}
+
+async function feedback(label) {
+  if (!lastText) return alert("Analyze something first.");
+  const res = await fetch("/feedback", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({text:lastText, label, mode:lastMode})});
+  const data = await res.json();
+  alert("Feedback saved. indexed=" + data.indexed);
+}
+
+async function bootstrap() {
+  const res = await fetch("/rag/bootstrap", {method:"POST"});
+  const data = await res.json();
+  alert("Bootstrapped RAG examples: " + data.count);
+}
+
+async function train() {
+  const res = await fetch("/model/train", {method:"POST"});
+  const data = await res.json();
+  alert("Trained. acc=" + (data.acc?.toFixed?.(3) ?? data.acc) + " examples=" + data.examples);
+}
+
+async function evalm() {
+  const res = await fetch("/eval");
+  const data = await res.json();
+  alert(JSON.stringify(data, null, 2));
+}
+</script>
+</body>
+</html>
